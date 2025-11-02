@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>مجتمع المواهب — شارك ورد وأعجب</title>
+  <style>
+    :root{
+      --accent:#4f46e5;
+      --bg:#f3f4f6;
+      --card:#ffffff;
+      --muted:#6b7280;
+    }
+    body{
+      margin:0;font-family:"Cairo",sans-serif;background:var(--bg);color:#0f172a;
+    }
+    header{
+      background:var(--accent);color:white;padding:18px 12px;text-align:center;
+      font-size:20px;font-weight:700;
+    }
+    .wrap{width:95%;max-width:900px;margin:18px auto;}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 20px rgba(15,23,42,0.06);margin-bottom:16px;}
+    input,textarea,button{font-family:inherit;font-size:15px;}
+    input,textarea{
+      padding:10px;border-radius:8px;border:1px solid #e6e6e9;width:100%;box-sizing:border-box;
+    }
+    .btn{background:var(--accent);color:white;border:none;padding:10px 14px;border-radius:8px;cursor:pointer;}
+    .btn:active{transform:translateY(1px);}
+    .small{font-size:13px;color:var(--muted);}
+    .post-header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;}
+    .post-title{font-weight:700;}
+    .post-meta{color:var(--muted);font-size:13px;}
+    .post-body{margin-top:8px;white-space:pre-wrap;line-height:1.6;}
+    .replies{margin-top:10px;border-top:1px dashed #e5e7eb;padding-top:10px;}
+    .reply{background:#f9fafb;border-radius:8px;padding:8px;margin-bottom:8px;}
+    .empty{text-align:center;color:var(--muted);}
+    .small-input{width:180px;}
+    .actions{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;}
+    @media(max-width:560px){.small-input{width:100%;}}
+  </style>
+</head>
+<body>
+  <header>💡 مجتمع المواهب — انشر موهبتك، ناقش، وتفاعل</header>
+
+  <div class="wrap">
+    <!-- إضافة منشور -->
+    <div class="card">
+      <h3>أضف موهبة جديدة</h3>
+      <input id="author" placeholder="اسمك أو لقبك">
+      <input id="title" placeholder="عنوان الموهبة (مثلاً: رسم، غناء...)">
+      <textarea id="body" rows="4" placeholder="صف موهبتك أو رأيك..."></textarea>
+      <button class="btn" onclick="createPost()">نشر الموهبة</button>
+      <p class="small">كل المنشورات والردود والإعجابات تُعرض فورًا للجميع ❤️</p>
+    </div>
+
+    <div id="posts"></div>
+  </div>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js"></script>
+
+  <script>
+    /***********************
+     * الصق هنا إعدادات Firebase الخاصة بمشروعك:
+     ***********************/
+    const firebaseConfig = {
+      apiKey: "ضع_apiKey_هنا",
+      authDomain: "ضع_authDomain_هنا",
+      projectId: "ضع_projectId_هنا",
+      storageBucket: "ضع_storageBucket_هنا",
+      messagingSenderId: "ضع_messagingSenderId_هنا",
+      appId: "ضع_appId_هنا"
+    };
+    const app = firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+
+    // توليد معرف فريد لكل جهاز لتحديد صاحب المنشورات
+    const deviceId = localStorage.getItem('deviceId') || crypto.randomUUID();
+    localStorage.setItem('deviceId', deviceId);
+
+    const postsDiv = document.getElementById('posts');
+
+    async function createPost(){
+      const author=document.getElementById('author').value.trim();
+      const title=document.getElementById('title').value.trim();
+      const body=document.getElementById('body').value.trim();
+      if(!author||!title||!body) return alert("يرجى تعبئة جميع الحقول");
+      await db.collection('posts').add({
+        author,title,body,
+        likes:0,
+        owner:deviceId,
+        createdAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+      document.getElementById('author').value='';
+      document.getElementById('title').value='';
+      document.getElementById('body').value='';
+    }
+
+    // عرض المنشورات Realtime
+    db.collection('posts').orderBy('createdAt','desc').onSnapshot(snapshot=>{
+      postsDiv.innerHTML='';
+      if(snapshot.empty){
+        postsDiv.innerHTML='<div class="card empty">لم يتم نشر أي موهبة بعد 🌱</div>';
+        return;
+      }
+      snapshot.forEach(doc=>{
+        const d=doc.data();
+        const postId=doc.id;
+        const time=d.createdAt?new Date(d.createdAt.toDate()).toLocaleString():'الآن';
+        const liked=localStorage.getItem('like-'+postId)==='1';
+        const canDelete=d.owner===deviceId;
+        const card=document.createElement('div');
+        card.className='card';
+        card.innerHTML=`
+          <div class="post-header">
+            <div>
+              <div class="post-title">${escape(d.title)}</div>
+              <div class="post-meta">${escape(d.author)} • ${time}</div>
+            </div>
+            ${canDelete?`<button class="btn" style="background:#dc2626" onclick="deletePost('${postId}')">🗑 حذف</button>`:''}
+          </div>
+          <div class="post-body">${escape(d.body)}</div>
+          <div class="actions">
+            <button class="btn" onclick="toggleLike('${postId}', ${liked})">${liked?'💔 إلغاء إعجاب':'❤️ إعجاب'}</button>
+            <span class="small">عدد الإعجابات: <b id="likes-${postId}">${d.likes||0}</b></span>
+          </div>
+          <div class="replies" id="replies-${postId}">
+            <div class="small">تحميل الردود...</div>
+          </div>
+          <div class="actions">
+            <input id="replyName-${postId}" class="small-input" placeholder="اسمك">
+            <input id="replyText-${postId}" placeholder="اكتب ردك...">
+            <button class="btn" onclick="addReply('${postId}')">إرسال</button>
+          </div>
+        `;
+        postsDiv.appendChild(card);
+
+        // تحميل الردود
+        db.collection('posts').doc(postId).collection('replies').orderBy('createdAt','asc')
+          .onSnapshot(rsnap=>{
+            const c=document.getElementById('replies-'+postId);
+            c.innerHTML='';
+            if(rsnap.empty){c.innerHTML='<div class="small">لا توجد ردود بعد.</div>';return;}
+            rsnap.forEach(r=>{
+              const rd=r.data();
+              const div=document.createElement('div');
+              div.className='reply';
+              div.innerHTML=`<b>${escape(rd.author||'مجهول')}</b>: ${escape(rd.text)}`;
+              c.appendChild(div);
+            });
+          });
+      });
+    });
+
+    async function addReply(postId){
+      const name=document.getElementById('replyName-'+postId).value.trim()||'مجهول';
+      const text=document.getElementById('replyText-'+postId).value.trim();
+      if(!text) return;
+      await db.collection('posts').doc(postId).collection('replies').add({
+        author:name,text,createdAt:firebase.firestore.FieldValue.serverTimestamp()
+      });
+      document.getElementById('replyText-'+postId).value='';
+    }
+
+    async function toggleLike(postId, liked){
+      const postRef=db.collection('posts').doc(postId);
+      const inc=liked?-1:1;
+      await db.runTransaction(async t=>{
+        const doc=await t.get(postRef);
+        const newLikes=(doc.data().likes||0)+inc;
+        t.update(postRef,{likes:newLikes});
+      });
+      localStorage.setItem('like-'+postId, liked?'0':'1');
+    }
+
+    async function deletePost(postId){
+      if(!confirm('هل تريد حذف هذا المنشور؟')) return;
+      // حذف الردود أيضًا
+      const repliesSnap=await db.collection('posts').doc(postId).collection('replies').get();
+      const batch=db.batch();
+      repliesSnap.forEach(r=>batch.delete(r.ref));
+      batch.delete(db.collection('posts').doc(postId));
+      await batch.commit();
+    }
+
+    function escape(s){
+      return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]));
+    }
+  </script>
+</body>
+</html>
